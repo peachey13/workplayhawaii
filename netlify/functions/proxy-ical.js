@@ -1,41 +1,52 @@
-import fetch from "node-fetch";
+// netlify/functions/proxy-ical.js
+import ical from "ical";
 
 export async function handler() {
   try {
-    // Collect all ICAL_URL_X env vars
-    const urls = Object.keys(process.env)
-      .filter((key) => key.startsWith("ICAL_URL_"))
-      .map((key) => process.env[key])
+    // get all env vars that start with ICAL_URL_
+    const urls = Object.entries(process.env)
+      .filter(([key]) => key.startsWith("ICAL_URL_"))
+      .map(([_, value]) => value)
       .filter(Boolean);
 
     if (urls.length === 0) {
-      return { statusCode: 500, body: "No calendar URLs set" };
+      return {
+        statusCode: 500,
+        body: JSON.stringify({ error: "No ICAL_URL_ environment variables found." })
+      };
     }
 
-    // Fetch each calendar feed
-    const results = await Promise.all(
-      urls.map(async (url) => {
-        try {
-          const res = await fetch(url);
-          if (!res.ok) throw new Error(`HTTP ${res.status}`);
-          return await res.text();
-        } catch (err) {
-          console.error("Error fetching", url, err.message);
-          return null;
-        }
-      })
-    );
+    const bookedDates = {};
 
-    // Filter out failed fetches
-    const valid = results.filter(Boolean);
+    for (const url of urls) {
+      const res = await fetch(url);
+      if (!res.ok) throw new Error(`Failed to fetch ${url}: ${res.status}`);
+      const icalText = await res.text();
+      const events = ical.parseICS(icalText);
+
+      for (const key in events) {
+        const ev = events[key];
+        if (ev.type === "VEVENT" && ev.start && ev.end) {
+          let current = new Date(ev.start);
+          const end = new Date(ev.end);
+          while (current < end) {
+            const dateStr = current.toISOString().split("T")[0];
+            bookedDates[dateStr] = true;
+            current.setDate(current.getDate() + 1);
+          }
+        }
+      }
+    }
 
     return {
       statusCode: 200,
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(valid),
+      body: JSON.stringify({ bookedDates })
     };
   } catch (err) {
-    return { statusCode: 500, body: `Error: ${err.message}` };
+    return {
+      statusCode: 500,
+      body: JSON.stringify({ error: err.message })
+    };
   }
 }
-
