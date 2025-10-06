@@ -1,3 +1,38 @@
+export async function handler(event) {
+  // Handle CORS preflight
+  if (event.httpMethod === "OPTIONS") {
+    return {
+      statusCode: 200,
+      headers: {
+        "Access-Control-Allow-Origin": "*",
+        "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+        "Access-Control-Allow-Headers": "Content-Type",
+      },
+      body: "OK",
+    };
+  }
+
+  try {
+    const results = await Promise.all(urls.map(url => fetchICal(url)));
+    const merged = results.reduce((acc, curr) => Object.assign(acc, curr), {});
+
+    return {
+      statusCode: 200,
+      headers: {
+        "Access-Control-Allow-Origin": "*", // 👈 THIS fixes your error
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ bookedDates: merged }),
+    };
+  } catch (err) {
+    return {
+      statusCode: 500,
+      headers: { "Access-Control-Allow-Origin": "*" },
+      body: JSON.stringify({ error: err.message }),
+    };
+  }
+}
+
 // netlify/functions/proxy-ical.js
 import ical from "ical";
 
